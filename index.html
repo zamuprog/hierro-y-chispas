@@ -2,7 +2,12 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Hierro y Chispa">
+<meta name="theme-color" content="#12151a">
 <title>Hierro y Chispa</title>
 <meta name="claude:search" content="Juego de puzles de construcción y soldadura en 2D: el jugador arma estructuras de vigas de hierro copiando un plano, suelda cada unión trazando un cordón circular con el mouse y luego supera una prueba de carga con física. Ocho niveles: ménsulas, cerchas, puentes, torre y grúa. Estilo taller oscuro con chispas y vigas de acero. Se juega con mouse o con el dedo en el celular. Abre con una portada animada del Taller Zamu(rai): un samurái forjando sobre un yunque entre chispas y brasas, con el botón para entrar a jugar.">
 
@@ -97,6 +102,10 @@ button{touch-action:manipulation}
  #weld .card{max-height:96vh;overflow:auto}
 }
 @media (hover:none){.hint{display:none}}
+#app{padding:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+#zr{display:none;position:absolute;right:14px;bottom:14px;z-index:3;padding:8px 14px;background:rgba(27,32,39,.92);border-color:var(--accent);color:#ffd2a6;font-weight:700}
+#fsTip{position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:40;background:#2a1c10;border:1px solid var(--accent);color:#ffd9b3;font-size:14px;padding:8px 14px;border-radius:999px;opacity:0;transition:opacity .3s;pointer-events:none;white-space:nowrap}
+#fsTip.show{opacity:1}
 /* ---------- Portada ---------- */
 #cover{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:clamp(12px,4vw,64px);padding:24px;overflow:auto;color:#f6ece9;background:repeating-linear-gradient(135deg,rgba(255,255,255,.018) 0 2px,transparent 2px 9px),radial-gradient(ellipse at 38% 45%,#6a1014 0%,#2c0709 40%,#0b0506 78%);transition:opacity .85s ease}
 #cover.out{opacity:0;pointer-events:none}
@@ -141,10 +150,11 @@ button{touch-action:manipulation}
     <button id="tDel" title="Clic sobre una viga (o clic derecho)">✂ Quitar <kbd>3</kbd></button>
     <span class="sep"></span>
     <button id="bReset">↺ Reiniciar</button>
+    <button id="bFs" title="Pantalla completa" style="display:none">⛶</button>
     <button id="bTest" class="primary">▶ Prueba de carga <kbd style="color:#fff;background:transparent">T</kbd></button>
   </header>
   <main>
-    <div id="stage"><div id="rot">Girá el celular para jugar más cómodo ↻</div><canvas id="cv"></canvas></div>
+    <div id="stage"><div id="rot">Girá el celular para jugar más cómodo ↻</div><canvas id="cv"></canvas><button id="zr" title="Volver al tamaño normal">⤢ 1:1</button></div>
     <aside>
       <div><h3>Encargo</h3></div>
       <p id="desc"></p>
@@ -215,6 +225,7 @@ button{touch-action:manipulation}
 </div></div>
 
 <div id="toast"></div>
+<div id="fsTip">Tocá la pantalla para verla completa</div>
 
 <section id="cover" aria-label="Portada">
   <canvas id="covFx"></canvas>
@@ -375,11 +386,12 @@ function compile(L){
 }
 
 // ---------- Estado del juego ----------
-const game={li:0,L:null,bp:null,beams:new Map(),welds:new Map(),tool:'beam',drag:null,mouse:{x:-99,y:-99},mode:'build',sim:null,shake:0,regrinds:0,time:0,resultShown:false};
+const game={view:{z:1,x:0,y:0},li:0,L:null,bp:null,beams:new Map(),welds:new Map(),tool:'beam',drag:null,mouse:{x:-99,y:-99},mode:'build',sim:null,shake:0,regrinds:0,time:0,resultShown:false};
 
 function loadLevel(i){
  game.li=i;game.L=LEVELS[i];game.bp=compile(game.L);
- game.beams=new Map();game.welds=new Map();game.mode='build';game.sim=null;game.regrinds=0;game.drag=null;
+ game.beams=new Map();game.welds=new Map();game.mode='build';game.sim=null;game.regrinds=0;game.drag=null;game.view={z:1,x:0,y:0};clampView();
+ if(MOBILE&&!game.hinted){game.hinted=1;setTimeout(()=>toast('Pellizcá con dos dedos para agrandar la mesa, y arrastrá con dos dedos para moverte.'),700)}
  $('lvlName').textContent=`Nivel ${i+1} · ${game.L.name}`;
  $('desc').textContent=game.L.desc;$('tip').textContent='💡 '+game.L.tip;
  $('sReq').textContent=Math.round(game.L.req*100)+'%';
@@ -423,31 +435,57 @@ function setTool(t){game.tool=t;$('tBeam').classList.toggle('on',t==='beam');$('
 // ---------- Canvas principal ----------
 const cv=$('cv'),ctx=cv.getContext('2d');
 function fitCanvas(){
- const dpr=Math.min(2,window.devicePixelRatio||1);cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);
+ const dpr=Math.min(2,window.devicePixelRatio||1);game.dpr=dpr;cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);
  const st=$('stage');const sw=st.clientWidth-20,sh=st.clientHeight-20;const sc=Math.min(sw/W,sh/H);
  cv.style.width=W*sc+'px';cv.style.height=H*sc+'px';
 }
 window.addEventListener('resize',()=>{fitCanvas();drawPlan()});
-function evPos(e){const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)/r.width*W,y:(e.clientY-r.top)/r.height*H}}
-cv.addEventListener('contextmenu',e=>e.preventDefault());
-cv.addEventListener('pointerdown',e=>{
- e.preventDefault();game.touch=e.pointerType!=='mouse';game.mouse=evPos(e);
- Snd.init();if(game.mode!=='build')return;
- const p=evPos(e);
- if(e.button===2||game.tool==='del'){removeBeamAt(p.x,p.y);return}
+// --- vista con zoom: coordenadas de pantalla → mesa de trabajo ---
+function rawPos(e){const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)/r.width*W,y:(e.clientY-r.top)/r.height*H}}
+function evPos(e){const p=rawPos(e),v=game.view;return{x:(p.x-v.x)/v.z,y:(p.y-v.y)/v.z}}
+function clampView(){const v=game.view;v.z=clamp(v.z,1,3);v.x=clamp(v.x,W*(1-v.z),0);v.y=clamp(v.y,H*(1-v.z),0);$('zr').style.display=v.z>1.02?'block':'none'}
+function zoomAt(rx,ry,nz){const v=game.view,wx=(rx-v.x)/v.z,wy=(ry-v.y)/v.z;v.z=clamp(nz,1,3);v.x=rx-wx*v.z;v.y=ry-wy*v.z;clampView()}
+$('zr').onclick=()=>{game.view={z:1,x:0,y:0};clampView()};
+const touches=new Map();let pinch=null,tap=null;
+function startPinch(){const [a,b]=[...touches.values()],v=game.view,mx=(a.x+b.x)/2,my=(a.y+b.y)/2;pinch={d:Math.hypot(a.x-b.x,a.y-b.y)||1,z:v.z,wx:(mx-v.x)/v.z,wy:(my-v.y)/v.z};game.drag=null;tap=null}
+function boardAction(p,btn){
+ if(btn===2||game.tool==='del'){removeBeamAt(p.x,p.y);return}
  if(game.tool==='beam'){const g=gridAt(p.x,p.y);if(g)game.drag={a:g}}
  else if(game.tool==='weld'){
   const js=joints();let best=null,bd=game.touch?45:20;
   for(const k of js){const [x,y]=kpx(k);const d=Math.hypot(x-p.x,y-p.y);if(d<bd){bd=d;best=k}}
-  if(best)openWeld(best);else toast('Hacé clic sobre una unión (donde se juntan dos o más vigas, o en un anclaje).');
+  if(best)openWeld(best);else toast('Tocá una unión (donde se juntan dos o más vigas, o un anclaje).');
  }
+}
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+cv.addEventListener('pointerdown',e=>{
+ e.preventDefault();game.touch=e.pointerType!=='mouse';Snd.init();
+ if(game.touch){touches.set(e.pointerId,rawPos(e));try{cv.setPointerCapture(e.pointerId)}catch(_){}
+  if(touches.size>=2){startPinch();game.mouse={x:-99,y:-99};return}}
+ game.mouse=evPos(e);
+ if(game.mode!=='build')return;
+ const p=evPos(e);
+ // con el dedo, soldar y quitar se hacen al levantar (así no molesta el pellizco)
+ if(game.touch&&game.tool!=='beam'){tap={x:e.clientX,y:e.clientY,p};return}
+ boardAction(p,e.button);
 });
-window.addEventListener('pointermove',e=>{if(e.pointerType==='mouse'||game.drag)game.mouse=evPos(e)});
+window.addEventListener('pointermove',e=>{
+ if(touches.has(e.pointerId)){
+  touches.set(e.pointerId,rawPos(e));
+  if(pinch&&touches.size>=2){const [a,b]=[...touches.values()],v=game.view;const nz=clamp(pinch.z*Math.hypot(a.x-b.x,a.y-b.y)/pinch.d,1,3);v.z=nz;v.x=(a.x+b.x)/2-pinch.wx*nz;v.y=(a.y+b.y)/2-pinch.wy*nz;clampView();return}
+  if(tap&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>12)tap=null;
+ }
+ if(e.pointerType==='mouse'||game.drag)game.mouse=evPos(e);
+});
 window.addEventListener('pointerup',e=>{
+ const wasT=touches.delete(e.pointerId);
+ if(pinch){if(touches.size<2)pinch=null;game.mouse={x:-99,y:-99};return}
  if(game.drag){const p=evPos(e);const g=gridAt(p.x,p.y);if(g&&g!==game.drag.a)addBeam(game.drag.a,g);game.drag=null}
+ if(tap&&wasT){const t=tap;tap=null;if(game.mode==='build')boardAction(t.p,0)}
  if(e.pointerType!=='mouse')game.mouse={x:-99,y:-99};
 });
-window.addEventListener('pointercancel',()=>{game.drag=null;game.mouse={x:-99,y:-99}});
+window.addEventListener('pointercancel',e=>{touches.delete(e.pointerId);pinch=null;tap=null;game.drag=null;game.mouse={x:-99,y:-99}});
+cv.addEventListener('wheel',e=>{e.preventDefault();const p=rawPos(e);zoomAt(p.x,p.y,game.view.z*Math.exp(-e.deltaY*.0015))},{passive:false});
 
 function drawBackground(){
  const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#1c222a');g.addColorStop(1,'#141920');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
@@ -520,6 +558,7 @@ function drawWeight(x,y,kg){
 function drawMain(t){
  ctx.save();
  if(game.shake>0){ctx.translate((Math.random()-.5)*game.shake,(Math.random()-.5)*game.shake)}
+ const V=game.view;ctx.translate(V.x,V.y);ctx.scale(V.z,V.z);
  drawBackground();
  const bp=game.bp;
  if(game.mode==='build'){
@@ -621,7 +660,8 @@ function drawTest(t){
  ctx.strokeStyle='#ffcf6b';ctx.lineWidth=2;
  for(const p of s.parts){ctx.globalAlpha=clamp(p.l*2,0,1);ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(p.x-p.vx*.02,p.y-p.vy*.02);ctx.stroke()}
  ctx.globalAlpha=1;
- // HUD
+ // HUD (sin zoom)
+ ctx.setTransform(game.dpr||1,0,0,game.dpr||1,0,0);
  ctx.fillStyle='rgba(10,12,15,.75)';ctx.fillRect(W/2-170,14,340,46);
  ctx.fillStyle='#e8ebf0';ctx.font='bold 14px Segoe UI, sans-serif';ctx.textAlign='center';ctx.textBaseline='top';
  const label=s.failed?'¡FALLA DE SOLDADURA!':s.ramp<1?'Aplicando carga…':'Manteniendo carga…';
@@ -847,6 +887,27 @@ function loop(now){
  drawMain(game.time);
  requestAnimationFrame(loop);
 }
+// ---------- Pantalla completa (celular) ----------
+const MOBILE=matchMedia('(pointer:coarse)').matches;
+const FS={el:document.documentElement,
+ on(){return !!(document.fullscreenElement||document.webkitFullscreenElement)},
+ can(){return !!(this.el.requestFullscreen||this.el.webkitRequestFullscreen)},
+ enter(){if(this.on()||!this.can())return;try{const r=(this.el.requestFullscreen||this.el.webkitRequestFullscreen).call(this.el,{navigationUI:'hide'});if(r&&r.catch)r.catch(()=>{})}catch(e){}},
+ exit(){if(!this.on())return;try{const r=(document.exitFullscreen||document.webkitExitFullscreen).call(document);if(r&&r.catch)r.catch(()=>{})}catch(e){}},
+ toggle(){this.on()?this.exit():this.enter()}};
+const isLand=()=>innerWidth>innerHeight;
+let fsTipT=0;
+function fsTip(){const t=$('fsTip');t.classList.add('show');clearTimeout(fsTipT);fsTipT=setTimeout(()=>t.classList.remove('show'),3200)}
+function onOrient(){
+ if(!MOBILE)return;
+ if(isLand()){FS.enter();setTimeout(()=>{if(!FS.on()&&FS.can())fsTip()},500)}
+ else{$('fsTip').classList.remove('show');FS.exit()}
+}
+matchMedia('(orientation:landscape)').addEventListener?.('change',onOrient);
+// cualquier toque con el celular acostado activa la pantalla completa
+for(const ev of['pointerup','touchend'])document.addEventListener(ev,()=>{if(MOBILE&&isLand()&&!FS.on())FS.enter()},true);
+for(const ev of['fullscreenchange','webkitfullscreenchange'])document.addEventListener(ev,()=>{$('fsTip').classList.remove('show');setTimeout(()=>{fitCanvas();drawPlan()},120)});
+if(FS.can()){$('bFs').style.display='';$('bFs').onclick=()=>FS.toggle()}
 // ---------- Portada ----------
 {
  const cov=$('cover'),cc=$('covFx'),cx=cc.getContext('2d'),logo=$('covLogo'),shk=$('covShk');
@@ -881,6 +942,7 @@ function loop(now){
  function enter(){
   if(cov.classList.contains('out'))return;
   Snd.init();Snd.clank();Snd.tone(1500,.6,'sine',.05,.08);
+  if(MOBILE&&isLand())FS.enter();
   burst(110);cov.classList.add('out');
   setTimeout(()=>{alive=false;cov.remove()},900);
  }
